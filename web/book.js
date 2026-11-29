@@ -167,8 +167,34 @@
     };
     const groupSize = (key) => groups.get(key).reduce((sum, F) => sum + countFams(F), 0);
     const groupChildren = (key) => groups.get(key).reduce((sum, F) => sum + fam.get(F).children.length, 0);
-    const roots = [...groups.keys()].filter((k) => k.startsWith("root|"));
+    let roots = [...groups.keys()].filter((k) => k.startsWith("root|"));
     roots.sort((a, b) => groupSize(b) - groupSize(a) || groupChildren(b) - groupChildren(a));
+    // options.firstFamilyOf: that person's lines come first - the chapter they belong to, then the
+    // chapters of their parents, grandparents… (father before mother, generation by generation).
+    // The other chapters keep their order (largest first).
+    if (options.firstFamilyOf && idx.info(options.firstFamilyOf)) {
+      const rootOf = (key) => {
+        for (let i = 0; key && !key.startsWith("root|") && i < 1000; i++) key = groupOf.get(key.split("|")[0]);
+        return key;
+      };
+      const homeOf = (pid) => {
+        const pf = parentsOf(pid);
+        const own = (unionsOf.get(pid) || [])[0];
+        return rootOf(pf ? groupOf.get(pf) : own ? groupOf.get(own) : null);
+      };
+      const first = [], seen = new Set();
+      const queue = [options.firstFamilyOf];
+      while (queue.length) {
+        const pid = queue.shift();
+        if (!pid || seen.has(pid)) continue;
+        seen.add(pid);
+        const R = homeOf(pid);
+        if (R && !first.includes(R)) first.push(R);
+        const pf = parentsOf(pid);
+        if (pf) queue.push(fam.get(pf).husband, fam.get(pf).wife);
+      }
+      roots = [...first.filter((R) => roots.includes(R)), ...roots.filter((R) => !first.includes(R))];
+    }
 
     // ---- What each box says (measured, wrapped; independent of page numbers) ---------
     // Years come from tree.js with Portuguese qualifiers (a. antes, d. depois, c. cerca); in English
