@@ -35,9 +35,9 @@
       made: "Gerado em", noSurname: "sem apelido", how: "Como ler", howText: [
         "Cada pessoa tem uma entrada completa, com o número entre parênteses rectos [n.º].",
         "→ p. página onde está a entrada completa ou a continuação da família.",
-        "◄ p. página onde estão os pais do cônjuge.   ↑ p. página onde a pessoa aparece como filho/a.",
-        "* nascimento ou batismo   † morte ou enterro   ∞ casamento (∞¹ ∞² ordem)   sep. separados   ? desconhecido",
-        "dia/mês/ano   a. antes de   d. depois de   c. cerca de   1850/1860 entre esses anos"],
+        "◄ p. página onde estão os pais do cônjuge; ↑ p. página onde a pessoa aparece como filho/a.",
+        "* nascimento ou batismo; † morte ou enterro; ∞ casamento/união (∞¹ ∞² ordem); sep. separados; ? desconhecido",
+        "dia/mês/ano; a. antes de; d. depois de; c. cerca de; 1850/1860 entre esses anos"],
     },
     en: {
       title: "Family Book", contents: "Contents", index: "Index of names", family: "Family",
@@ -50,9 +50,9 @@
       made: "Made on", noSurname: "no surname", how: "How to read", howText: [
         "Every person has one full entry, with their number in square brackets [no.].",
         "→ p. page with the full entry, or where the family continues.",
-        "◄ p. page with the spouse's parents.   ↑ p. page where the person appears as a child.",
-        "* birth or baptism   † death or burial   ∞ marriage (∞¹ ∞² order)   sep. separated   ? unknown",
-        "day/month/year   bef. before   aft. after   c. about   1850/1860 between those years"],
+        "◄ p. page with the spouse's parents; ↑ p. page where the person appears as a child.",
+        "* birth or baptism; † death or burial; ∞ marriage/union (∞¹ ∞² order); sep. separated; ? unknown",
+        "day/month/year; bef. before; aft. after; c. about; 1850/1860 between those years"],
     },
   };
 
