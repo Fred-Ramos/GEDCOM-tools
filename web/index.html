@@ -680,7 +680,9 @@ $("book-photo-input").addEventListener("change", async () => {
 let bookTitleTimer = null;
 $("book-title").addEventListener("input", () => { clearTimeout(bookTitleTimer); bookTitleTimer = setTimeout(() => buildBook(), 500); });
 $("book-print").addEventListener("click", () => {
-  $("print-root").innerHTML = book.built.pages.join("");
+  // The preview holds the same pages: give the print copy its own ids, or url(#…) points into the
+  // hidden preview and the PDF loses clip paths and gradients (the maps spill out of their frames).
+  $("print-root").innerHTML = book.built.pages.join("").replace(/( id="|url\(#|href="#)/g, "$1print-");
   window.print();
 });
 // Build when the Book tab becomes visible (by click, arrow keys or link) and something changed.
