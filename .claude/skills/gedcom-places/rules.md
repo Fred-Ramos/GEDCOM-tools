@@ -59,3 +59,24 @@ Ask about every place that is still ambiguous, or that you cannot find:
 
 The key is the place text exactly as it is in the tree. `apply_places.py` writes
 `PLAC` → `MAP` → `LATI` (N/S) and `LONG` (E/W) for every use of that text.
+
+## 6. Countries
+
+- Append only the country, in the language the tree already uses for countries (look at the texts
+  that have one); never rewrite the rest of the text.
+- A text that already ends with a country, or is only a country, stays as it is.
+- Use today's country, as genealogy programs do, even for a time when it was a colony or another state.
+- The nearest town is not a border test: a place near a border can be nearer to a town across it.
+  Check every place in a border area by its text (municipality, district) and its family.
+- A place without coordinates gets a country only when the text or the family makes it clear
+  (its municipality is named, the parents and siblings were all born in that country); otherwise
+  ask, or leave it without a country.
+
+## 7. Unifying spellings
+
+- Only with the user's agreement, after showing the groups of texts that are one place.
+- Corrections: missing accents, missing commas between parts ("Exemplo Norte" -> "Exemplo, Norte"),
+  typos, abbreviations ("Sta" -> "Santa"), a repeated part, a typographic apostrophe. Use the
+  spelling of the place's own country (Brazilian and Portuguese spellings differ).
+- Old spellings from the records ("Villa", "Thyrso", "ll", "ph") stay unless the user asks to
+  modernise them too. A church, cemetery or street stays a place of its own, not merged into its parish.

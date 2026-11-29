@@ -64,6 +64,32 @@
     return q ? `${q} ${year}` : year;
   }
 
+  // The whole date as shown, day/month/year with the same qualifiers: "3 SEP 1894" -> "03/09/1894",
+  // "FEB 1921" -> "02/1921", "BEF 1861" -> "a. 1861", "BET 1900 AND 1927" -> "1900/1927".
+  const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+  function dayMonthYear(text) {
+    const m = text.match(/(?:(\d{1,2})\s+)?(?:([A-Z]{3})\s+)?(\d{3,4})\s*$/);
+    if (!m) return null;
+    const month = MONTHS.indexOf(m[2]) + 1;
+    const two = (n) => String(n).padStart(2, "0");
+    return [month && m[1] ? two(m[1]) : null, month ? two(month) : null, m[3]].filter(Boolean).join("/");
+  }
+  function dateLabel(event) {
+    const year = yearOf(event);
+    if (!year) return null;
+    let date = first(first(event).DATE);
+    if (date && typeof date === "object") date = date._NAME;
+    const text = String(date).trim().toUpperCase();
+    const bet = text.match(/^BET\s+(.+?)\s+AND\s+(.+)$/);
+    if (bet) {
+      const [a, b] = [dayMonthYear(bet[1]), dayMonthYear(bet[2])];
+      if (a && b) return a.length > 4 || b.length > 4 ? `${a} / ${b}` : `${a}/${b}`;
+    }
+    const q = QUALIFIERS[text.split(/\s+/)[0]];
+    const full = dayMonthYear(text) || year;
+    return q ? `${q} ${full}` : full;
+  }
+
   // GEDCOM coordinates of an event's place (PLAC -> MAP -> LATI "N41.1496" / LONG "W8.6110"), or null.
   function coordsOf(event) {
     const e = first(event);
@@ -112,9 +138,10 @@
         id, name, years, born: born ? Number(born) : null, sex: first(p.SEX), search: normalize(name),
         surname: String(n.SURN || (String(n._NAME || "").match(/\/([^/]*)\//) || [])[1] || "").trim(),
         // Place (and coordinates) of the birth, or of the baptism when the birth has no place.
-        birth: { year: bornL, place: placeOf(p.BIRT) || placeOf(p.BAPM),
+        // year: as in `years`; date: the whole date (dateLabel).
+        birth: { year: bornL, date: dateLabel(p.BIRT), place: placeOf(p.BIRT) || placeOf(p.BAPM),
                  coords: placeOf(p.BIRT) ? coordsOf(p.BIRT) : coordsOf(p.BAPM) },
-        death: { year: diedL, place: placeOf(p.DEAT) || placeOf(p.BURI) },
+        death: { year: diedL, date: dateLabel(p.DEAT), place: placeOf(p.DEAT) || placeOf(p.BURI) },
         occupation: asList(p.OCCU).map((o) => (o && typeof o === "object" ? o._NAME : o)).filter(Boolean).join(", "),
         nick: (() => { const nk = first(n.NICK); return nk && typeof nk === "object" ? nk._NAME : nk || ""; })(),
         // Free-text note(s), joined; a NOTE may be a string, an object with _NAME, or a list of those.
@@ -180,10 +207,11 @@
         const husband = pointer(f.HUSB);
         return { id: famId, wife: info.has(wife) ? wife : null, husband: info.has(husband) ? husband : null,
                  children: birthOrder(asList(f.CHIL).map(ref)),
-                 // year: as shown (with a./d./c.); num: the plain year, for sorting.
-                 marriage: { year: yearLabel(f.MARR), num: Number(yearOf(f.MARR)) || null, place: placeOf(f.MARR) },
+                 // year: as shown (with a./d./c.); date: the whole date; num: the plain year, for sorting.
+                 marriage: { year: yearLabel(f.MARR), date: dateLabel(f.MARR), num: Number(yearOf(f.MARR)) || null,
+                             place: placeOf(f.MARR) },
                  // DIV is "Y" (divorced, no details) or an event with DATE/PLAC.
-                 divorce: f.DIV ? { year: yearLabel(f.DIV), place: placeOf(f.DIV) } : null };
+                 divorce: f.DIV ? { year: yearLabel(f.DIV), date: dateLabel(f.DIV), place: placeOf(f.DIV) } : null };
       },
 
       families: () => [...families.keys()],

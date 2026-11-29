@@ -17,7 +17,9 @@ Converts Quick Family Tree `.ftz` archives into GEDCOM 5.5.1. Python 3.8+, stand
   `gedcom_to_json` in Pyodide; a `.zip` through `read_zip`, which also brings its photos). Values may be strings, objects or lists depending on the program that
   wrote the file, so read them through its `first`/`pointer`/`ref` helpers. Years are shown with the
   GEDCOM qualifier (`yearLabel`): BEF → "a. 1920", AFT → "d. 1920", ABT/CAL/EST → "c. 1920",
-  BET → "1850/1860" (the book in English writes bef./aft.); `yearOf` gives the plain year for sorting. Rule: search one person;
+  BET → "1850/1860" (the book in English writes bef./aft.); `yearOf` gives the plain year for sorting;
+  `dateLabel` gives the whole date, day/month/year ("03/09/1894", "02/1921", "a. 1861"): the book shows it
+  at the standard and detailed levels (full entries, ∞ and sep.), years at the compact level. Rule: search one person;
   show them and all ancestors; each ancestor (and the chosen person) has checkboxes Siblings (full siblings
   only) → Their children (of all those siblings) → Grandchildren; never more than 2 generations below a
   sibling. Spouses are shown for anyone whose children are shown; couples are woman left, man right.
@@ -127,6 +129,8 @@ To give the places coordinates (GEDCOM `MAP`/`LATI`/`LONG`, used by the book's m
 `gedcom-places` skill (`.claude/skills/gedcom-places/`). Coordinates are worked out by the agent and
 asked to the user when ambiguous, never looked up online; answers stay in `<tree>_places/coords.json`.
 Place readers must accept a PLAC that is a string or an object with `_NAME` (+ `MAP`).
+`add_countries.py` in that skill appends the country to place texts that have none, from the nearest
+`web/towns` town to the coordinates (checked by the agent near borders).
 
 ## Photos
 To add a person's photo from a pasted screenshot or any image, use the `gedcom-photos` skill
