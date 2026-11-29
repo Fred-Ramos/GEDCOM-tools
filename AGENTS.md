@@ -126,6 +126,11 @@ To give the places coordinates (GEDCOM `MAP`/`LATI`/`LONG`, used by the book's m
 asked to the user when ambiguous, never looked up online; answers stay in `<tree>_places/coords.json`.
 Place readers must accept a PLAC that is a string or an object with `_NAME` (+ `MAP`).
 
+## Photos
+To add a person's photo from a pasted screenshot or any image, use the `gedcom-photos` skill
+(`.claude/skills/gedcom-photos/`): it finds the person, trims it to a centred 4:5 portrait of 600x750, saves it as
+`<tree photo folder>/<ID>.jpg`, links it (`OBJE`) and rebuilds the tree's .json and .zip. Needs Pillow.
+
 ## Privacy
 `.ftz`, `.json`, `.ged`, `.zip` files and `*_photos/` folders are real family data and are gitignored.
 Never commit them.
