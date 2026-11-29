@@ -134,5 +134,5 @@ To add a person's photo from a pasted screenshot or any image, use the `gedcom-p
 `<tree photo folder>/<ID>.jpg`, links it (`OBJE`) and rebuilds the tree's .json and .zip. Needs Pillow.
 
 ## Privacy
-`.ftz`, `.json`, `.ged`, `.zip` files and `*_photos/` folders are real family data and are gitignored.
+`.ftz`, `.json`, `.ged`, `.zip`, `.pdf` files and `*_photos/` folders are real family data and are gitignored.
 Never commit them.

@@ -8,6 +8,7 @@ __pycache__/
 *.ftz
 *.ged
 *.json
+*.pdf
 
 # Ignore any error_chunk_*.txt files
 error_chunk_*.txt
