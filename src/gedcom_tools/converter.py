@@ -2,7 +2,7 @@ import os
 import re
 import zipfile
 from io import BytesIO
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 from datetime import datetime
 import json
 
@@ -674,13 +674,40 @@ def photo_links(tree: dict) -> List[str]:
                     links.append(path)
     return links
 
-def make_zip(ged_name: str, gedcom_text: str, photos: Dict[str, bytes]) -> bytes:
-    """A .zip with the .ged and the photos, at the paths the .ged links to."""
+# The web page's settings for this tree (the book's title, start person, excluded branches…),
+# kept at the root of the tree .zip. Not part of the tree: readers skip it, writers keep it.
+CONFIG_NAME = "config.json"
+
+def make_zip(ged_name: str, gedcom_text: str, photos: Dict[str, bytes], config: Optional[dict] = None) -> bytes:
+    """A .zip with the .ged and the photos, at the paths the .ged links to (+ config.json if given)."""
     out = BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(ged_name, gedcom_text)
         for path, image in photos.items():
             z.writestr(path, image)
+        if config is not None:
+            z.writestr(CONFIG_NAME, json.dumps(config, ensure_ascii=False, indent=2) + "\n")
+    return out.getvalue()
+
+def zip_config(data: bytes) -> Optional[dict]:
+    """The config.json of a tree .zip, or None (missing or unreadable)."""
+    try:
+        with zipfile.ZipFile(BytesIO(bytes(data))) as archive:
+            if CONFIG_NAME not in archive.namelist():
+                return None
+            config = json.loads(archive.read(CONFIG_NAME).decode("utf-8-sig"))
+            return config if isinstance(config, dict) else None
+    except (zipfile.BadZipFile, ValueError):
+        return None
+
+def zip_with_config(data: bytes, config: dict) -> bytes:
+    """The same .zip with its config.json replaced (or added); every other file is copied as it is."""
+    out = BytesIO()
+    with zipfile.ZipFile(BytesIO(bytes(data))) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for info in src.infolist():
+            if info.filename != CONFIG_NAME:
+                z.writestr(info, src.read(info.filename))
+        z.writestr(CONFIG_NAME, json.dumps(config, ensure_ascii=False, indent=2) + "\n")
     return out.getvalue()
 
 def read_zip(data: bytes) -> Tuple[str, dict, Dict[str, bytes]]:
@@ -692,7 +719,7 @@ def read_zip(data: bytes) -> Tuple[str, dict, Dict[str, bytes]]:
     with archive:
         names = archive.namelist()
         tree_name = next((n for n in names if n.lower().endswith(".ged")), None) or \
-                    next((n for n in names if n.lower().endswith(".json")), None)
+                    next((n for n in names if n.lower().endswith(".json") and n != CONFIG_NAME), None)
         if not tree_name:
             raise ValueError("No .ged or .json file inside the .zip.")
         raw = archive.read(tree_name)
@@ -732,14 +759,20 @@ def collect_photos(near: str, tree: dict) -> Dict[str, bytes]:
     return found
 
 def write_outputs(out_stem: str, tree: dict, photos: Dict[str, bytes]) -> str:
-    """Write <out_stem>.json and <out_stem>.zip (<name>.ged + photos). Returns a one-line summary."""
+    """Write <out_stem>.json and <out_stem>.zip (<name>.ged + photos, and the config.json the old
+    .zip had). Returns a one-line summary."""
+    config = None
+    if os.path.isfile(out_stem + ".zip"):
+        with open(out_stem + ".zip", "rb") as f:
+            config = zip_config(f.read())
     with open(out_stem + ".json", "w", encoding="utf-8") as f:
         json.dump(tree, f, ensure_ascii=False, indent=2)
     name = os.path.basename(out_stem)
     with open(out_stem + ".zip", "wb") as f:
-        f.write(make_zip(name + ".ged", json_to_gedcom(tree), photos))
+        f.write(make_zip(name + ".ged", json_to_gedcom(tree), photos, config))
     missing = [link for link in photo_links(tree) if link not in photos]
-    return (f"Written: {out_stem}.zip ({name}.ged + {len(photos)} photos) and {out_stem}.json"
+    return (f"Written: {out_stem}.zip ({name}.ged + {len(photos)} photos"
+            + (f" + {CONFIG_NAME}" if config is not None else "") + f") and {out_stem}.json"
             + (f"; {len(missing)} linked photos not found" if missing else ""))
 
 # ---------------------------

@@ -94,6 +94,10 @@ Photos: the app stores them as `face/<person id>.jpg` in the `.ftz`. `ftz_photos
 with `photo_dir`, `ftz_to_json` links each person to `<photo_dir>/<id>.jpg` (`OBJE` → `FILE` → `FORM jpg`).
 Output format everywhere (CLI, web, both skills): `<name>.zip` = `<name>.ged` + the `<name>_photos/` folder
 it links to, and `<name>.json` outside the zip (`write_outputs`, `make_zip`, `read_zip`, `collect_photos`).
+The .zip may also hold `config.json`: the web page's book settings (title, language, detail, photo
+frames, start person, excluded branches; people by id + label), saved with "Save settings in .zip" in the
+Book tab and restored when the .zip is opened. Readers skip it (`read_zip`); `write_outputs` keeps it, so
+the skills never drop it (`CONFIG_NAME`, `zip_config`, `zip_with_config`).
 Skills find a tree's photos next to its .json, inside `<name>.zip`, or inside another .zip in the folder.
 `node.ftt` (UTF-8 with BOM, tab-separated): header `people couples last-person-id`; person lines of 29
 columns (0 id, 2 parent couple, 3 sibling order, 12 surname, 13 given, 16-19 birth code/y/m/d,

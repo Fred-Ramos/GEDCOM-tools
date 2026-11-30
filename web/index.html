@@ -138,6 +138,7 @@
   #panel-book:not([hidden]) { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
   #book-title { width: 200px; }
   #book-first, #book-exclude { width: 220px; }
+  #book-excluded button { padding: 2px 6px; }   /* one per excluded branch; click to put it back */
   #book-info { min-width: 160px; }
   .book-preview { flex: 1; min-height: 200px; overflow: auto; padding: 16px; background: #808080; }
   .book-preview svg { display: block; width: min(100%, 794px); height: auto; margin: 0 auto 16px;
@@ -298,10 +299,12 @@
         <input id="book-first" class="input" type="text" list="book-first-list" spellcheck="false" placeholder="anyone (largest first)">
         <datalist id="book-first-list"></datalist>
         <label for="book-exclude" title="Leaves out that person, all their ancestors and the relatives linked only through them (their spouse and children stay)">Exclude branch:</label>
-        <input id="book-exclude" class="input" type="text" list="book-first-list" spellcheck="false" placeholder="nobody">
+        <input id="book-exclude" class="input" type="text" list="book-first-list" spellcheck="false" placeholder="add a person">
+        <span id="book-excluded"></span>
         <label><input type="checkbox" id="book-photos" checked> Photo frames</label>
         <button id="book-add-photos" title="Photos named like the person's photo link in the .ged, e.g. 492679.jpg">Add photos&hellip;</button>
         <input type="file" id="book-photo-input" accept="image/*" multiple class="visually-hidden" tabindex="-1" aria-hidden="true">
+        <button id="book-save-zip" disabled title="The tree .zip with these book settings inside (config.json); opening it again restores them">Save settings in .zip</button>
         <button id="book-print" disabled>Print / Save as PDF</button>
         <div class="field" id="book-info">No tree yet</div>
       </div>
@@ -337,7 +340,7 @@ import sys, json, zipfile
 from io import BytesIO
 sys.path.insert(0, "/app")
 from gedcom_tools import __version__
-from gedcom_tools.converter import ftz_to_json, json_to_gedcom, inspect_ftz, gedcom_to_json, ftz_photos, make_zip, read_zip
+from gedcom_tools.converter import ftz_to_json, json_to_gedcom, inspect_ftz, gedcom_to_json, ftz_photos, make_zip, read_zip, zip_config, zip_with_config
 import base64
 LAST = {}
 
@@ -355,15 +358,26 @@ def web_convert(js_bytes, stem):
                        "photos": {path: base64.b64encode(image).decode() for path, image in files.items()}},
                       ensure_ascii=False)
 
-def web_zip():
-    """The last conversion as a .zip: the .ged and the photos folder it links to (the .json stays outside)."""
-    return make_zip(f"{LAST['stem']}.ged", LAST["gedcom"], LAST["photos"])
+def web_zip(config_text=None):
+    """The last conversion as a .zip: the .ged and the photos folder it links to (the .json stays outside),
+    plus the page's settings (config.json) when given."""
+    return make_zip(f"{LAST['stem']}.ged", LAST["gedcom"], LAST["photos"], json.loads(config_text) if config_text else None)
 
 def web_read_zip(js_bytes):
-    name, tree, photos = read_zip(js_bytes.to_bytes())
-    return json.dumps({"name": name, "tree": tree,
+    data = js_bytes.to_bytes()
+    name, tree, photos = read_zip(data)
+    return json.dumps({"name": name, "tree": tree, "config": zip_config(data),
                        "photos": {path: base64.b64encode(image).decode() for path, image in photos.items()}},
                       ensure_ascii=False)
+
+def web_zip_with_config(js_bytes, config_text):
+    """An opened tree .zip again, with the page's settings as its config.json."""
+    return zip_with_config(js_bytes.to_bytes(), json.loads(config_text))
+
+def web_make_zip(tree_text, stem, photos_text, config_text):
+    """A tree opened as .ged/.json: a new .zip with its .ged, the photos the page has, and config.json."""
+    photos = {path: base64.b64decode(b64) for path, b64 in json.loads(photos_text).items()}
+    return make_zip(f"{stem}.ged", json_to_gedcom(json.loads(tree_text)), photos, json.loads(config_text))
 
 def web_to_ftz(js_bytes, filename):
     """A .zip (.ged + photos), .ged or .json -> .ftz, kept in LAST until saved."""
@@ -398,12 +412,17 @@ async function startPython() {
   const webReadGed = pyodide.globals.get("web_read_ged");
   const webZip = pyodide.globals.get("web_zip");
   const webReadZip = pyodide.globals.get("web_read_zip");
+  const webZipWithConfig = pyodide.globals.get("web_zip_with_config");
+  const webMakeZip = pyodide.globals.get("web_make_zip");
+  const bytesOf = (proxy) => { const bytes = proxy.toJs(); proxy.destroy(); return bytes; };
   const webToFtz = pyodide.globals.get("web_to_ftz");
   const webFtz = pyodide.globals.get("web_ftz");
   return {
     version: pyodide.globals.get("__version__"),
     convert: (bytes, stem) => JSON.parse(webConvert(bytes, stem)),
-    zip: () => { const proxy = webZip(); const bytes = proxy.toJs(); proxy.destroy(); return bytes; },
+    zip: (config = null) => bytesOf(webZip(config)),
+    zipWithConfig: (bytes, config) => bytesOf(webZipWithConfig(bytes, config)),
+    makeZip: (tree, stem, photos, config) => bytesOf(webMakeZip(JSON.stringify(tree), stem, JSON.stringify(photos), config)),
     readGed: (bytes) => JSON.parse(webReadGed(bytes)),
     readZip: (bytes) => JSON.parse(webReadZip(bytes)),
     toFtz: (bytes, name) => JSON.parse(webToFtz(bytes, name)),
@@ -502,7 +521,7 @@ function showResult({ name, faces, tree, gedcom }) {
 
   treeView.load(tree);
   $("tree-file").textContent = `${state.stem}.ged (from Convert)`;
-  setBookTree(tree, `${state.stem}.ged`);
+  setBookTree(tree, `${state.stem}.ged`, { convert: true, stem: state.stem });
 }
 
 $("open").addEventListener("click", () => $("file").click());
@@ -570,19 +589,22 @@ async function loadTreeFile(file) {
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     let tree;
+    const source = { stem: file.name.replace(/\.[^.]+$/, "") };
     if (/\.zip$/i.test(file.name)) {
-      // A tree .zip: the .ged and the photos it links to.
+      // A tree .zip: the .ged, the photos it links to, and maybe the page's settings (config.json).
       const opened = state.python.readZip(bytes);
       tree = opened.tree;
       for (const [path, b64] of Object.entries(opened.photos)) addPhoto(path, "data:image/jpeg;base64," + b64);
+      Object.assign(source, { zip: bytes, config: opened.config });
     } else {
       tree = /\.json$/i.test(file.name) ? JSON.parse(new TextDecoder().decode(bytes)) : state.python.readGed(bytes);
     }
     if (!tree || !Array.isArray(tree.INDI) || !tree.INDI.length) throw new Error("no people found in this file");
     treeView.load(tree);
     $("tree-file").textContent = file.name;
-    setBookTree(tree, file.name);
-    setStatus(`Opened ${file.name}: ${tree.INDI.length} people. Search for a person to draw the tree.`);
+    setBookTree(tree, file.name, source);
+    setStatus(`Opened ${file.name}: ${tree.INDI.length} people.` +
+              (source.config ? " Book settings restored from its config.json." : "") + " Search for a person to draw the tree.");
   } catch (error) {
     setStatus("Error: " + lastLine(error));
   }
@@ -597,8 +619,9 @@ function addPhoto(path, url) {
 }
 
 // Family book (web/book.js): uses the same tree as the Family tree tab.
-const book = { tree: null, label: "", built: null, dirty: false, photoPaths: new Map() };
-function setBookTree(tree, label) {
+const book = { tree: null, label: "", built: null, dirty: false, photoPaths: new Map(),
+               excluded: [] };              // labels of the people whose branch is left out of the book
+function setBookTree(tree, label, source = {}) {
   book.photoPaths = new Map();
   for (const p of tree.INDI || []) {
     let o = Array.isArray(p.OBJE) ? p.OBJE[0] : p.OBJE;
@@ -608,6 +631,7 @@ function setBookTree(tree, label) {
   }
   book.tree = tree;
   book.label = label;
+  book.source = source;                     // to save the tree's .zip again with the settings
   // "Start with the family of": one entry per person, "Name (years)"; an id is added to repeated names.
   const idx = FamilyTree.indexTree(tree);
   const labels = idx.people().map((id) => { const p = idx.info(id); return [id, p.years ? `${p.name} (${p.years})` : p.name]; });
@@ -616,7 +640,11 @@ function setBookTree(tree, label) {
   book.firstIds = new Map(labels.map(([id, l]) => [count.get(l) > 1 ? `${l} ${id}` : l, id]));
   $("book-first-list").innerHTML = [...book.firstIds.keys()].sort((a, b) => a.localeCompare(b))
     .map((l) => `<option value="${l.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"></option>`).join("");
-  for (const id of ["book-first", "book-exclude"]) if (!book.firstIds.has($(id).value)) $(id).value = "";
+  if (!book.firstIds.has($("book-first").value)) $("book-first").value = "";
+  book.excluded = book.excluded.filter((l) => book.firstIds.has(l));
+  if (source.config) applyBookConfig(source.config);
+  showExcluded();
+  $("book-save-zip").disabled = false;
   book.dirty = true;
   if (!$("panel-book").hidden) buildBook();
 }
@@ -657,7 +685,7 @@ function buildBook(note = "") {
     const result = FamilyBook.buildBook(book.tree, { lang, level: $("book-level").value, title: $("book-title").value,
                                                      photos: $("book-photos").checked, photoFor,
                                                      firstFamilyOf: book.firstIds && book.firstIds.get($("book-first").value),
-                                                     excludeBranch: book.firstIds && book.firstIds.get($("book-exclude").value) });
+                                                     excludeBranch: book.excluded.map((l) => book.firstIds.get(l)) });
     book.built = result;
     book.dirty = false;
     $("book-preview").innerHTML = result.pages.join("");
@@ -670,7 +698,75 @@ function buildBook(note = "") {
               (note ? ` ${note}` : ""));
   }, 20);
 }
-for (const id of ["book-lang", "book-level", "book-photos", "book-first", "book-exclude"]) $(id).addEventListener("change", () => buildBook());
+for (const id of ["book-lang", "book-level", "book-photos", "book-first"]) $(id).addEventListener("change", () => buildBook());
+// Book settings saved in the tree .zip as config.json. People are kept by id (with their label, to read).
+function bookConfig() {
+  const person = (l) => (l && book.firstIds.has(l) ? { id: book.firstIds.get(l), name: l } : null);
+  return { version: 1, book: {
+    title: $("book-title").value.trim(), language: $("book-lang").value, detail: $("book-level").value,
+    photoFrames: $("book-photos").checked, startWith: person($("book-first").value),
+    excludeBranches: book.excluded.map(person).filter(Boolean),
+  } };
+}
+function applyBookConfig(config) {
+  const b = config && config.book;
+  if (!b || typeof b !== "object") return;
+  const idLabel = new Map([...book.firstIds].map(([l, id]) => [id, l]));
+  // A person by id; by label when the ids changed (a tree rebuilt from another export).
+  const label = (p) => (p && (idLabel.get(p.id) || (book.firstIds.has(p.name) ? p.name : null))) || "";
+  const pick = (id, value) => { if ([...$(id).options].some((o) => o.value === value)) $(id).value = value; };
+  if (typeof b.title === "string") $("book-title").value = b.title;
+  pick("book-lang", b.language);
+  pick("book-level", b.detail);
+  if (typeof b.photoFrames === "boolean") $("book-photos").checked = b.photoFrames;
+  $("book-first").value = label(b.startWith);
+  book.excluded = [...new Set((Array.isArray(b.excludeBranches) ? b.excludeBranches : []).map(label).filter(Boolean))];
+}
+$("book-save-zip").addEventListener("click", () => {
+  if (!book.tree || !state.python) return;
+  const config = JSON.stringify(bookConfig());
+  const src = book.source || {};
+  const stem = src.stem || "tree";
+  try {
+    let bytes;
+    if (src.zip) bytes = state.python.zipWithConfig(src.zip, config);
+    else if (src.convert) bytes = state.python.zip(config);
+    else {
+      // A .ged / .json: the photos the page has for it (from "Add photos…").
+      const photos = {};
+      for (const path of book.photoPaths.values()) {
+        const url = photoStore.get(path) || photoStore.get(path.split(/[\\/]/).pop());
+        if (url && url.includes(";base64,")) photos[path] = url.split(";base64,")[1];
+      }
+      bytes = state.python.makeZip(book.tree, stem, photos, config);
+    }
+    save(bytes, `${stem}.zip`, "application/zip");
+    if (src.zip) src.zip = bytes;            // a later save starts from this one
+    setStatus(`Saved ${stem}.zip with the book settings (config.json).`);
+  } catch (error) {
+    setStatus("Error: " + lastLine(error));
+  }
+});
+// "Exclude branch": each chosen person is added to the list (a button; clicking it puts the branch back).
+function showExcluded() {
+  $("book-excluded").textContent = "";
+  book.excluded.forEach((l, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = `${l} ×`;
+    b.title = "Put this branch back in the book";
+    b.addEventListener("click", () => { book.excluded.splice(i, 1); showExcluded(); buildBook(); });
+    $("book-excluded").append(b);
+  });
+}
+$("book-exclude").addEventListener("change", () => {
+  const l = $("book-exclude").value;
+  $("book-exclude").value = "";
+  if (!book.firstIds || !book.firstIds.has(l) || book.excluded.includes(l)) return;
+  book.excluded.push(l);
+  showExcluded();
+  buildBook();
+});
 $("book-add-photos").addEventListener("click", () => $("book-photo-input").click());
 $("book-photo-input").addEventListener("change", async () => {
   const files = [...$("book-photo-input").files];
