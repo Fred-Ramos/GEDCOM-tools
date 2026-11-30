@@ -51,8 +51,10 @@ Converts Quick Family Tree `.ftz` archives into GEDCOM 5.5.1. Python 3.8+, stand
   per person (where they formed their own family, else among their parents' children); every other
   appearance is a short box with "→ p."; "◄ p." points to a spouse's parents, "↑ p." to where a chart's
   head appears as a child. Page breaks cut whole families (largest first); small charts share pages.
-  Cover, contents, charts, index of names. Person numbers [n.º] follow the index order (alphabetical by
-  surname ignoring da/de/do…, then given name; no surname last), so they depend only on names. Notes are not printed in the charts; the index lists each person's note (wrapped, italic) under their name at the standard and detailed levels, leaving out the "Apelido deduzido" lines that the gedcom-surnames skill adds. Portuguese or English, three detail
+  Cover, contents, charts, index of names. Each person shows the number of their GEDCOM id, [938] for @I0938@ (matches the .ged,
+  config.json and the photo names; it never changes when people are added or a branch is left out).
+  The index of names is alphabetical (by surname ignoring da/de/do…, then given name; no surname last).
+  The book's person fields take a name from the list or just an id ("I0938", "938"). Notes are not printed in the charts; the index lists each person's note (wrapped, italic) under their name at the standard and detailed levels, leaving out the "Apelido deduzido" lines that the gedcom-surnames skill adds. Portuguese or English, three detail
   levels. Every full entry has a portrait photo frame (standard/detailed): filled from the person's
   `OBJE` photo when available (converted .ftz, or "Add photos…" matched by file name), empty otherwise.
   Unions: each person's unions in time order (∞¹ ∞² …); the full entry is with the first; unions drawn
@@ -96,7 +98,9 @@ Output format everywhere (CLI, web, both skills): `<name>.zip` = `<name>.ged` + 
 it links to, and `<name>.json` outside the zip (`write_outputs`, `make_zip`, `read_zip`, `collect_photos`).
 The .zip may also hold `config.json`: the web page's book settings (title, language, detail, photo
 frames, start person, excluded branches; people by id + label), saved with "Save settings in .zip" in the
-Book tab and restored when the .zip is opened. Readers skip it (`read_zip`); `write_outputs` keeps it, so
+Book tab and restored when the .zip is opened. In Chromium the page opens files with the File System
+Access API (Open button or drag and drop) and writes the settings back into the same .zip; elsewhere it
+downloads a copy (Brave has the API off: brave://flags/#file-system-access-api). Readers skip it (`read_zip`); `write_outputs` keeps it, so
 the skills never drop it (`CONFIG_NAME`, `zip_config`, `zip_with_config`).
 Skills find a tree's photos next to its .json, inside `<name>.zip`, or inside another .zip in the folder.
 `node.ftt` (UTF-8 with BOM, tab-separated): header `people couples last-person-id`; person lines of 29

@@ -33,7 +33,7 @@
       mapCredit: "Dados do mapa: Natural Earth · GeoNames (CC BY 4.0)",
       mapCount: (n, missing) => `${n} pessoas no mapa` + (missing ? ` · ${missing} com lugar sem coordenadas` : ""),
       made: "Versão de", noSurname: "sem apelido", how: "Como ler", howText: [
-        "Cada pessoa tem uma entrada completa, com o número entre parênteses rectos [n.º].",
+        "Cada pessoa tem uma entrada completa, com o número do seu id no ficheiro GEDCOM entre parênteses rectos [n.º].",
         "→ p. página onde está a entrada completa ou a continuação da família.",
         "◄ p. página onde estão os pais do cônjuge; ↑ p. página onde a pessoa aparece como filho/a.",
         "* nascimento ou batismo; † morte ou enterro; ∞ casamento/união (∞¹ ∞² ordem); sep. separados; ? desconhecido",
@@ -48,7 +48,7 @@
       mapCredit: "Map data: Natural Earth · GeoNames (CC BY 4.0)",
       mapCount: (n, missing) => `${n} people on the map` + (missing ? ` · ${missing} with a place but no coordinates` : ""),
       made: "Version of", noSurname: "no surname", how: "How to read", howText: [
-        "Every person has one full entry, with their number in square brackets [no.].",
+        "Every person has one full entry, with the number of their GEDCOM id in square brackets [no.].",
         "→ p. page with the full entry, or where the family continues.",
         "◄ p. page with the spouse's parents; ↑ p. page where the person appears as a child.",
         "* birth or baptism; † death or burial; ∞ marriage/union (∞¹ ∞² order); sep. separated; ? unknown",
@@ -278,11 +278,18 @@
     };
     const yearsText = (pid) => (info(pid).years ? `(${info(pid).years})` : "");
 
-    // Markers on the right of a line: a person's number, or a page reference (resolved when drawing).
-    const digits = String(idx.people().length).length;
+    // Markers on the right of a line: a person's id, or a page reference (resolved when drawing).
+    // The id is the number of the GEDCOM pointer (@I0938@ -> 938; the whole pointer without @ when it has
+    // no number): it matches the .ged, the page's config.json and the photo names, and it never changes
+    // when people are added or left out.
+    const idText = (pid) => {
+      const id = String(pid || "").replace(/^@|@$/g, "");
+      const m = id.match(/^[A-Za-z_]*0*(\d+)$/);
+      return m ? m[1] : id;
+    };
     const num = (pid) => ({ type: "num", pid });
     const goto = (sign, to) => ({ type: "ref", sign, to });
-    const markerWidth = (m) => measure(m.type === "num" ? `[${"8".repeat(digits)}]` : `${m.sign} 888`, FONT_SMALL) + 1.8;
+    const markerWidth = (m) => measure(m.type === "num" ? `[${idText(m.pid)}]` : `${m.sign} 888`, FONT_SMALL) + 1.8;
     const row = (text, style = {}, markers = []) => ({ text: text || "", style, markers: markers.filter(Boolean) });
 
     // Fit one text into a first line of `firstWidth` mm and further lines of `width` mm:
@@ -533,7 +540,7 @@
     const alphabetical = idx.people().map((pid) => [pid, indexKey(pid), info(pid).born || 0])
       .sort((x, y) => x[1].localeCompare(y[1]) || x[2] - y[2] || x[0].localeCompare(y[0]))
       .map(([pid]) => pid);
-    const number = new Map(alphabetical.map((pid, i) => [pid, i + 1]));
+    const number = new Map(alphabetical.map((pid) => [pid, idText(pid)]));   // person -> id shown
 
     // ---- Drawing ---------------------------------------------------------------------------
     const appearances = new Map();                  // person -> Map(page -> full?)
@@ -656,7 +663,7 @@
       labels: { births: L.mapCount, less: L.mapLess, more: L.mapMore, credit: L.mapCredit },
     }), mapPage)] : [];
     const indexStart = mapPage ? mapPage + 1 : afterCharts;
-    // In number order, which is alphabetical.
+    // In alphabetical order.
     const entries = alphabetical.filter((pid) => appearances.has(pid)).map((pid) => {
       const { p, sur, given } = nameParts(pid);
       const label = sur ? `${sur}, ${given}` : `${p.name} (${L.noSurname})`;

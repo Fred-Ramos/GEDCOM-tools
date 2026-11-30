@@ -296,15 +296,15 @@
         <label for="book-title">Title:</label>
         <input id="book-title" class="input" type="text" spellcheck="false" placeholder="Livro de Família">
         <label for="book-first" title="That person's family lines come first in the book">Start with the family of:</label>
-        <input id="book-first" class="input" type="text" list="book-first-list" spellcheck="false" placeholder="anyone (largest first)">
+        <input id="book-first" class="input" type="text" list="book-first-list" spellcheck="false" placeholder="anyone (largest first); name or id">
         <datalist id="book-first-list"></datalist>
         <label for="book-exclude" title="Leaves out that person, all their ancestors and the relatives linked only through them (their spouse and children stay)">Exclude branch:</label>
-        <input id="book-exclude" class="input" type="text" list="book-first-list" spellcheck="false" placeholder="add a person">
+        <input id="book-exclude" class="input" type="text" list="book-first-list" spellcheck="false" placeholder="add a person (name or id)">
         <span id="book-excluded"></span>
         <label><input type="checkbox" id="book-photos" checked> Photo frames</label>
         <button id="book-add-photos" title="Photos named like the person's photo link in the .ged, e.g. 492679.jpg">Add photos&hellip;</button>
         <input type="file" id="book-photo-input" accept="image/*" multiple class="visually-hidden" tabindex="-1" aria-hidden="true">
-        <button id="book-save-zip" disabled title="The tree .zip with these book settings inside (config.json); opening it again restores them">Save settings in .zip</button>
+        <button id="book-save-zip" disabled title="Saves these book settings (config.json) into the tree .zip; opening it again restores them. In Chrome/Edge it writes into the .zip you opened">Save settings in .zip</button>
         <button id="book-print" disabled>Print / Save as PDF</button>
         <div class="field" id="book-info">No tree yet</div>
       </div>
@@ -566,7 +566,11 @@ win.addEventListener("drop", (event) => {
   const file = event.dataTransfer.files[0];
   if (!file) return;
   if (/\.(ged|json|zip)$/i.test(file.name)) {
-    selectTab("tree"); history.replaceState(null, "", "#tree"); loadTreeFile(file);
+    // Chromium gives a handle to the dropped file, so "Save settings in .zip" can write into it.
+    const item = event.dataTransfer.items && event.dataTransfer.items[0];
+    const handle = item && item.getAsFileSystemHandle ? item.getAsFileSystemHandle().catch(() => null) : null;
+    selectTab("tree"); history.replaceState(null, "", "#tree");
+    Promise.resolve(handle).then((h) => loadTreeFile(file, h && h.kind === "file" ? h : null));
   } else {
     selectTab("convert"); history.replaceState(null, "", "#convert"); convertFile(file);
   }
@@ -583,7 +587,7 @@ const treeView = FamilyTree.create({
 }, { onStatus: setStatus });
 
 // The tree reads the file converted in the first tab, or any .ged / .json chosen here.
-async function loadTreeFile(file) {
+async function loadTreeFile(file, handle = null) {
   if (!state.python) { setStatus("Python is still loading, try again in a moment."); return; }
   setStatus(`Reading ${file.name}…`);
   try {
@@ -595,7 +599,7 @@ async function loadTreeFile(file) {
       const opened = state.python.readZip(bytes);
       tree = opened.tree;
       for (const [path, b64] of Object.entries(opened.photos)) addPhoto(path, "data:image/jpeg;base64," + b64);
-      Object.assign(source, { zip: bytes, config: opened.config });
+      Object.assign(source, { zip: bytes, config: opened.config, handle });   // handle: to save back into it
     } else {
       tree = /\.json$/i.test(file.name) ? JSON.parse(new TextDecoder().decode(bytes)) : state.python.readGed(bytes);
     }
@@ -609,7 +613,19 @@ async function loadTreeFile(file) {
     setStatus("Error: " + lastLine(error));
   }
 }
-$("tree-open").addEventListener("click", () => $("tree-file-input").click());
+// Open: with the File System Access API (Chromium) the page keeps a handle to the file, so the
+// book settings can be saved back into the same .zip; other browsers use the plain file input.
+const TREE_TYPES = [{ description: "Family tree (.zip, .ged, .json)",
+                      accept: { "application/zip": [".zip"], "application/json": [".json"], "text/plain": [".ged"] } }];
+$("tree-open").addEventListener("click", async () => {
+  if (!window.showOpenFilePicker) { $("tree-file-input").click(); return; }
+  try {
+    const [handle] = await window.showOpenFilePicker({ types: TREE_TYPES });
+    loadTreeFile(await handle.getFile(), handle);
+  } catch (error) {
+    if (error.name !== "AbortError") setStatus("Error: " + lastLine(error));
+  }
+});
 
 // Photos by file name: from the converted .ftz, or added in the Book tab.
 const photoStore = new Map();
@@ -632,16 +648,18 @@ function setBookTree(tree, label, source = {}) {
   book.tree = tree;
   book.label = label;
   book.source = source;                     // to save the tree's .zip again with the settings
-  // "Start with the family of": one entry per person, "Name (years)"; an id is added to repeated names.
+  // "Start with the family of" / "Exclude branch": one entry per person, "Name (years) [938]", with the
+  // number the book shows (of the GEDCOM pointer @I0938@; the whole pointer when it has no number).
   const idx = FamilyTree.indexTree(tree);
-  const labels = idx.people().map((id) => { const p = idx.info(id); return [id, p.years ? `${p.name} (${p.years})` : p.name]; });
-  const count = new Map();
-  for (const [, l] of labels) count.set(l, (count.get(l) || 0) + 1);
-  book.firstIds = new Map(labels.map(([id, l]) => [count.get(l) > 1 ? `${l} ${id}` : l, id]));
+  const shown = (id) => { const t = id.replace(/^@|@$/g, ""); const m = t.match(/^[A-Za-z_]*0*(\d+)$/); return m ? m[1] : t; };
+  book.firstIds = new Map(idx.people().map((id) => {
+    const p = idx.info(id);
+    return [`${p.years ? `${p.name} (${p.years})` : p.name} [${shown(id)}]`, id];
+  }));
   $("book-first-list").innerHTML = [...book.firstIds.keys()].sort((a, b) => a.localeCompare(b))
     .map((l) => `<option value="${l.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"></option>`).join("");
-  if (!book.firstIds.has($("book-first").value)) $("book-first").value = "";
-  book.excluded = book.excluded.filter((l) => book.firstIds.has(l));
+  $("book-first").value = personLabel($("book-first").value) || "";
+  book.excluded = book.excluded.map(personLabel).filter(Boolean);
   if (source.config) applyBookConfig(source.config);
   showExcluded();
   $("book-save-zip").disabled = false;
@@ -698,7 +716,28 @@ function buildBook(note = "") {
               (note ? ` ${note}` : ""));
   }, 20);
 }
-for (const id of ["book-lang", "book-level", "book-photos", "book-first"]) $(id).addEventListener("change", () => buildBook());
+for (const id of ["book-lang", "book-level", "book-photos"]) $(id).addEventListener("change", () => buildBook());
+// A person typed by label (from the list) or just by id: "938", "I0938" or "@I0938@".
+function personLabel(value) {
+  const v = String(value || "").trim();
+  if (!v || !book.firstIds) return null;
+  if (book.firstIds.has(v)) return v;
+  const m = v.match(/^\[?@?([A-Za-z]*)0*(\d+)@?\]?$/);
+  if (!m) {
+    // A label from an older list ("Name (years)", without the id).
+    const old = [...book.firstIds.keys()].filter((l) => l.startsWith(v + " ["));
+    return old.length === 1 ? old[0] : null;
+  }
+  for (const [label, id] of book.firstIds) {
+    const n = id.match(/^@?([A-Za-z]*)0*(\d+)@?$/);
+    if (n && n[2] === m[2] && (!m[1] || m[1].toUpperCase() === n[1].toUpperCase())) return label;
+  }
+  return null;
+}
+$("book-first").addEventListener("change", () => {
+  $("book-first").value = personLabel($("book-first").value) || "";
+  buildBook();
+});
 // Book settings saved in the tree .zip as config.json. People are kept by id (with their label, to read).
 function bookConfig() {
   const person = (l) => (l && book.firstIds.has(l) ? { id: book.firstIds.get(l), name: l } : null);
@@ -713,7 +752,7 @@ function applyBookConfig(config) {
   if (!b || typeof b !== "object") return;
   const idLabel = new Map([...book.firstIds].map(([l, id]) => [id, l]));
   // A person by id; by label when the ids changed (a tree rebuilt from another export).
-  const label = (p) => (p && (idLabel.get(p.id) || (book.firstIds.has(p.name) ? p.name : null))) || "";
+  const label = (p) => (p && (idLabel.get(p.id) || personLabel(p.name))) || "";
   const pick = (id, value) => { if ([...$(id).options].some((o) => o.value === value)) $(id).value = value; };
   if (typeof b.title === "string") $("book-title").value = b.title;
   pick("book-lang", b.language);
@@ -722,27 +761,60 @@ function applyBookConfig(config) {
   $("book-first").value = label(b.startWith);
   book.excluded = [...new Set((Array.isArray(b.excludeBranches) ? b.excludeBranches : []).map(label).filter(Boolean))];
 }
-$("book-save-zip").addEventListener("click", () => {
-  if (!book.tree || !state.python) return;
+// "Save settings in .zip": into the opened file (Chromium, after one permission prompt), else where
+// the user picks (Chromium), else as a download. The browser allows the prompt and the save dialog
+// only right after the click, so the file is settled first and the .zip built afterwards.
+const ZIP_TYPES = [{ description: "Family tree (.zip)", accept: { "application/zip": [".zip"] } }];
+function bookZipBytes(src, stem) {
   const config = JSON.stringify(bookConfig());
+  if (src.zip) return state.python.zipWithConfig(src.zip, config);
+  if (src.convert) return state.python.zip(config);
+  // A .ged / .json: the photos the page has for it (from "Add photos…").
+  const photos = {};
+  for (const path of book.photoPaths.values()) {
+    const url = photoStore.get(path) || photoStore.get(path.split(/[\\/]/).pop());
+    if (url && url.includes(";base64,")) photos[path] = url.split(";base64,")[1];
+  }
+  return state.python.makeZip(book.tree, stem, photos, config);
+}
+$("book-save-zip").addEventListener("click", async () => {
+  if (!book.tree || !state.python) return;
   const src = book.source || {};
   const stem = src.stem || "tree";
+  let target = null, why = "";
   try {
-    let bytes;
-    if (src.zip) bytes = state.python.zipWithConfig(src.zip, config);
-    else if (src.convert) bytes = state.python.zip(config);
-    else {
-      // A .ged / .json: the photos the page has for it (from "Add photos…").
-      const photos = {};
-      for (const path of book.photoPaths.values()) {
-        const url = photoStore.get(path) || photoStore.get(path.split(/[\\/]/).pop());
-        if (url && url.includes(";base64,")) photos[path] = url.split(";base64,")[1];
-      }
-      bytes = state.python.makeZip(book.tree, stem, photos, config);
+    if (src.handle && src.zip) {
+      let permission = await src.handle.queryPermission({ mode: "readwrite" });
+      if (permission !== "granted") permission = await src.handle.requestPermission({ mode: "readwrite" });
+      if (permission === "granted") target = src.handle;
+      else why = "permission to write into it was not given";
     }
-    save(bytes, `${stem}.zip`, "application/zip");
-    if (src.zip) src.zip = bytes;            // a later save starts from this one
-    setStatus(`Saved ${stem}.zip with the book settings (config.json).`);
+    if (!target && window.showSaveFilePicker) {
+      target = await window.showSaveFilePicker({ suggestedName: `${stem}.zip`, types: ZIP_TYPES });
+    }
+  } catch (error) {
+    if (error.name === "AbortError") { setStatus("Not saved."); return; }
+    why = lastLine(error);
+  }
+  setStatus("Saving the book settings…");
+  await new Promise((done) => setTimeout(done, 20));   // let the status bar paint
+  try {
+    const bytes = bookZipBytes(src, stem);
+    if (target) {
+      const out = await target.createWritable();
+      await out.write(bytes);
+      await out.close();
+      Object.assign(src, { handle: target, zip: bytes, stem: target.name.replace(/\.[^.]+$/, "") });  // next saves go here
+      setStatus(`Saved the book settings into ${target.name} (config.json).`);
+    } else {
+      if (src.zip) src.zip = bytes;          // a later save starts from this one
+      save(bytes, `${stem}.zip`, "application/zip");
+      setStatus(`Downloaded ${stem}.zip with the book settings (config.json)` +
+                (why ? ` - could not write into the opened file: ${why}.`
+                     : window.showSaveFilePicker ? "."
+                     : navigator.brave ? " - Brave has file writing turned off: enable brave://flags/#file-system-access-api, restart, and open the .zip again."
+                     : " - this browser cannot write into files; Chrome or Edge can."));
+    }
   } catch (error) {
     setStatus("Error: " + lastLine(error));
   }
@@ -760,9 +832,9 @@ function showExcluded() {
   });
 }
 $("book-exclude").addEventListener("change", () => {
-  const l = $("book-exclude").value;
+  const l = personLabel($("book-exclude").value);
   $("book-exclude").value = "";
-  if (!book.firstIds || !book.firstIds.has(l) || book.excluded.includes(l)) return;
+  if (!l || book.excluded.includes(l)) return;
   book.excluded.push(l);
   showExcluded();
   buildBook();

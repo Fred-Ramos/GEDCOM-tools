@@ -1,3 +1,4 @@
+import copy
 import os
 import re
 import zipfile
@@ -684,7 +685,7 @@ def make_zip(ged_name: str, gedcom_text: str, photos: Dict[str, bytes], config: 
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(ged_name, gedcom_text)
         for path, image in photos.items():
-            z.writestr(path, image)
+            z.writestr(path, image, compress_type=zipfile.ZIP_STORED)   # JPEGs do not shrink: no time spent
         if config is not None:
             z.writestr(CONFIG_NAME, json.dumps(config, ensure_ascii=False, indent=2) + "\n")
     return out.getvalue()
@@ -706,7 +707,11 @@ def zip_with_config(data: bytes, config: dict) -> bytes:
     with zipfile.ZipFile(BytesIO(bytes(data))) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for info in src.infolist():
             if info.filename != CONFIG_NAME:
-                z.writestr(info, src.read(info.filename))
+                data = src.read(info.filename)
+                if os.path.splitext(info.filename)[1].lower() in (".jpg", ".jpeg", ".png", ".gif", ".webp"):
+                    info = copy.copy(info)
+                    info.compress_type = zipfile.ZIP_STORED              # images: copied, not recompressed
+                z.writestr(info, data)
         z.writestr(CONFIG_NAME, json.dumps(config, ensure_ascii=False, indent=2) + "\n")
     return out.getvalue()
 
