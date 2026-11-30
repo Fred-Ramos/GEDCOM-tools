@@ -32,7 +32,7 @@
       map: "Lugares de nascimento", mapLess: "Menos", mapMore: "Mais nascimentos",
       mapCredit: "Dados do mapa: Natural Earth · GeoNames (CC BY 4.0)",
       mapCount: (n, missing) => `${n} pessoas no mapa` + (missing ? ` · ${missing} com lugar sem coordenadas` : ""),
-      made: "Gerado em", noSurname: "sem apelido", how: "Como ler", howText: [
+      made: "Versão de", noSurname: "sem apelido", how: "Como ler", howText: [
         "Cada pessoa tem uma entrada completa, com o número entre parênteses rectos [n.º].",
         "→ p. página onde está a entrada completa ou a continuação da família.",
         "◄ p. página onde estão os pais do cônjuge; ↑ p. página onde a pessoa aparece como filho/a.",
@@ -47,7 +47,7 @@
       map: "Birthplaces", mapLess: "Fewer", mapMore: "More births",
       mapCredit: "Map data: Natural Earth · GeoNames (CC BY 4.0)",
       mapCount: (n, missing) => `${n} people on the map` + (missing ? ` · ${missing} with a place but no coordinates` : ""),
-      made: "Made on", noSurname: "no surname", how: "How to read", howText: [
+      made: "Version of", noSurname: "no surname", how: "How to read", howText: [
         "Every person has one full entry, with their number in square brackets [no.].",
         "→ p. page with the full entry, or where the family continues.",
         "◄ p. page with the spouse's parents; ↑ p. page where the person appears as a child.",
