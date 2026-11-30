@@ -3,12 +3,15 @@ Add a person's photo (a screenshot, a scan, any image) to a GEDCOM JSON tree and
 
     python3 photos.py find TREE.json "maria 1961"            # who is it? (name words, optional year)
     python3 photos.py info IMAGE                              # image size, to choose a crop box
-    python3 photos.py crop IMAGE [--box X0,Y0,X1,Y1] --out P.jpg  # preview the portrait
-    python3 photos.py add TREE.json @I0001@ IMAGE [--box X0,Y0,X1,Y1] [--replace | --extra] [--name FILE]
+    python3 photos.py crop IMAGE [--box X0,Y0,X1,Y1] [--rotate DEG] --out P.jpg  # preview the portrait
+    python3 photos.py add TREE.json @I0001@ IMAGE [--box X0,Y0,X1,Y1] [--rotate DEG] [--replace | --extra] [--name FILE]
 
 Every photo becomes the same: the largest 4:5 portrait that fits in the image (or in --box, pixels of
 the source image, e.g. one person of a group), centred, trimmed off the longer side, and scaled to
 600 x 750. Nothing is padded: the screenshot must leave some room around the head.
+--rotate DEG straightens a tilted head (degrees clockwise; negative: counter-clockwise). The
+portrait is then the largest 4:5 that fits inside the turned picture (no empty corners), centred
+on --box (or on the picture), and no bigger than --box.
 `add` saves it as JPEG (the format the app's .ftz uses for faces) as <photo folder>/<ID>.jpg
 (e.g. FamilyTree_photos/I0001.jpg, the folder the tree already uses), links it to the person
 (OBJE -> FILE -> FORM jpg) and rewrites TREE.json and TREE.zip (.ged + all photos).
@@ -18,6 +21,7 @@ second photo; the book and the .ftz show the first). Needs Pillow (pip install p
 import argparse
 import io
 import json
+import math
 import re
 import sys
 import unicodedata
@@ -89,7 +93,43 @@ def portrait_box(size, box=None):
     return tuple(round(v) for v in (x0, y0, x1, y1))
 
 
-def make_jpeg(image_path, box=None):
+def rotated_box(size, degrees, box=None):
+    """For a picture of `size` turned `degrees` clockwise (canvas expanded): the size of the turned
+    canvas and the largest 4:5 box inside the turned picture, centred on `box` (or the picture) and
+    no bigger than the 4:5 box that fits `box`."""
+    w, h = size
+    a = math.radians(degrees)
+    cos, sin = math.cos(a), math.sin(a)
+    W, H = w * abs(cos) + h * abs(sin), w * abs(sin) + h * abs(cos)
+
+    def turn(x, y):                       # a point of the picture -> the turned canvas (clockwise)
+        dx, dy = x - w / 2, y - h / 2
+        return dx * cos - dy * sin + W / 2, dx * sin + dy * cos + H / 2
+
+    corners = [turn(x, y) for x, y in ((0, 0), (w, 0), (w, h), (0, h))]
+
+    def inside(px, py):                   # in the turned picture (a convex quadrilateral)
+        signs = []
+        for (x0, y0), (x1, y1) in zip(corners, corners[1:] + corners[:1]):
+            signs.append((x1 - x0) * (py - y0) - (y1 - y0) * (px - x0))
+        return all(v >= -1e-6 for v in signs) or all(v <= 1e-6 for v in signs)
+
+    x0, y0, x1, y1 = portrait_box(size, box)
+    cx, cy = turn((x0 + x1) / 2, (y0 + y1) / 2)
+    bw, bh = x1 - x0, y1 - y0
+    lo, hi = 0.0, 1.0
+    for _ in range(40):                   # largest scale whose four corners are inside
+        s = (lo + hi) / 2
+        hw, hh = bw * s / 2, bh * s / 2
+        if all(inside(cx + sx * hw, cy + sy * hh) for sx in (-1, 1) for sy in (-1, 1)):
+            lo = s
+        else:
+            hi = s
+    hw, hh = bw * lo / 2, bh * lo / 2
+    return (math.ceil(W), math.ceil(H)), tuple(round(v) for v in (cx - hw, cy - hh, cx + hw, cy + hh))
+
+
+def make_jpeg(image_path, box=None, rotate=0.0):
     """The portrait as JPEG bytes, always OUT_SIZE; returns (bytes, notes)."""
     from PIL import Image, ImageOps
     notes = []
@@ -99,7 +139,15 @@ def make_jpeg(image_path, box=None):
             flat = Image.new("RGB", im.size, "white")
             flat.paste(im, mask=im.getchannel("A") if "A" in im.getbands() else None)
             im = flat
-        crop = im.convert("RGB").crop(portrait_box(im.size, box))
+        im = im.convert("RGB")
+        if rotate:
+            canvas, area = rotated_box(im.size, rotate, box)
+            turned = im.rotate(-rotate, resample=Image.BICUBIC, expand=True)   # PIL turns counter-clockwise
+            # PIL's expanded canvas can differ by a pixel; centre the computed one on it.
+            ox, oy = (turned.size[0] - canvas[0]) / 2, (turned.size[1] - canvas[1]) / 2
+            crop = turned.crop(tuple(round(v + d) for v, d in zip(area, (ox, oy, ox, oy))))
+        else:
+            crop = im.crop(portrait_box(im.size, box))
         if OUT_SIZE[0] / crop.size[0] > 2:
             notes.append(f"enlarged {OUT_SIZE[0] / crop.size[0]:.1f}x: the source is small, the photo may look soft")
         photo = crop.resize(OUT_SIZE, Image.LANCZOS)
@@ -123,8 +171,10 @@ def main():
     f = sub.add_parser("find"); f.add_argument("tree"); f.add_argument("query")
     i = sub.add_parser("info"); i.add_argument("image")
     c = sub.add_parser("crop"); c.add_argument("image"); c.add_argument("--box"); c.add_argument("--out", required=True)
+    c.add_argument("--rotate", type=float, default=0.0, help="degrees clockwise to straighten the head")
     a = sub.add_parser("add"); a.add_argument("tree"); a.add_argument("person"); a.add_argument("image")
     a.add_argument("--box"); a.add_argument("--name", help="file name inside the photo folder (default <ID>.jpg)")
+    a.add_argument("--rotate", type=float, default=0.0, help="degrees clockwise to straighten the head")
     g = a.add_mutually_exclusive_group(); g.add_argument("--replace", action="store_true"); g.add_argument("--extra", action="store_true")
     args = ap.parse_args()
 
@@ -134,7 +184,7 @@ def main():
             print(f"{args.image}: {im.size[0]} x {im.size[1]} px, {im.format} {im.mode}")
         return
     if args.cmd == "crop":
-        data, notes = make_jpeg(args.image, parse_box(args.box))
+        data, notes = make_jpeg(args.image, parse_box(args.box), args.rotate)
         Path(args.out).write_bytes(data)
         print(f"Preview written: {args.out} ({OUT_SIZE[0]} x {OUT_SIZE[1]} px, {len(data) // 1024} KB)"
               + "".join(f"; {n}" for n in notes))
@@ -168,7 +218,7 @@ def main():
     if not file_name.lower().endswith((".jpg", ".jpeg")):
         file_name += ".jpg"
     link = f"{folder}/{file_name}"
-    data, notes = make_jpeg(args.image, parse_box(args.box))
+    data, notes = make_jpeg(args.image, parse_box(args.box), args.rotate)
     new = {"FILE": {"_NAME": link, "FORM": "jpg"}}
     old = as_list(person.get("OBJE"))
     objs = [new] + old[1:] if args.replace else (old + [new] if args.extra else [new])

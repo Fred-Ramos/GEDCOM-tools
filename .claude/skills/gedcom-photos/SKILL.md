@@ -26,6 +26,12 @@ other image files must not be committed either).
    Use `--box X0,Y0,X1,Y1` (pixels of the source; `python3 $P info IMAGE` gives the size) only to
    choose the area: one person of a group, a face far from the centre, app bars to leave out.
    If even then the head would be cut, do not add it: tell the user the screenshot needs more room.
+   **Tilted head** (or when the user asks to straighten it): `--rotate DEG` turns the picture DEG
+   degrees clockwise (negative: counter-clockwise) before cropping. Measure the tilt on an enlarged
+   crop with a pixel grid: the angle of the line through the pupils (and the mouth corners),
+   `DEG = -atan2(y_right - y_left, x_right - x_left)` in degrees (right = the eye on the right of the
+   picture; a higher right eye gives a positive, clockwise turn). The portrait is the largest 4:5
+   inside the turned picture, so give a `--box` around the head to centre it, and check the preview.
    A small source is enlarged (the script warns when it is more than 2x).
 4. **Existing photo:** if `find` shows one, ask whether the new one **replaces** it (`--replace`) or is
    kept as an **extra** photo (`--extra`; the book and the .ftz show only the first), unless the user
