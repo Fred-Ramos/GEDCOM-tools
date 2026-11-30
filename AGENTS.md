@@ -46,7 +46,8 @@ Converts Quick Family Tree `.ftz` archives into GEDCOM 5.5.1. Python 3.8+, stand
   stacked downwards; couple box = person + "∞ spouse"). A family hangs under the husband's parents'
   family, else the wife's; families with neither are roots, big roots are chapters (largest first;
   "Start with the family of" a chosen person puts that person's lines first: their own chapter, then
-  their parents', grandparents'…, father before mother). One full entry
+  their parents', grandparents'…, father before mother). "Exclude branch" leaves out a person, all their
+  ancestors and the relatives linked to the tree only through them (their spouse and children stay). One full entry
   per person (where they formed their own family, else among their parents' children); every other
   appearance is a short box with "→ p."; "◄ p." points to a spouse's parents, "↑ p." to where a chart's
   head appears as a child. Page breaks cut whole families (largest first); small charts share pages.

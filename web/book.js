@@ -103,11 +103,71 @@
   const f2 = (v) => Math.round(v * 100) / 100;
   const shortPlace = (place) => (place ? String(place).split(",")[0].trim() : "");
 
+  // ---- Excluded branches -----------------------------------------------------------------
+  // A branch is a person, all their ancestors, and every relative linked to the rest of the tree
+  // only through them (their siblings, uncles, cousins…). The person's spouses and children stay,
+  // with everyone still linked to them; a couple whose spouse left shows "?".
+  const asList = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+  const refOf = (v) => (v && typeof v === "object" ? v._PREF : v);
+  function branchPeople(tree, ids) {
+    const people = new Map((tree.INDI || []).map((p) => [p._PDEF, p]));
+    const fams = new Map((tree.FAM || []).map((f) => [f._PDEF, f]));
+    const spousesOf = (f) => [refOf(asList(f.HUSB)[0]), refOf(asList(f.WIFE)[0])].filter((x) => people.has(x));
+    const membersOf = (f) => [...spousesOf(f), ...asList(f.CHIL).map(refOf).filter((x) => people.has(x))];
+    const famsOf = (pid, tag) => asList(people.get(pid)[tag]).map(refOf).filter((x) => fams.has(x)).map((x) => fams.get(x));
+    const links = (pid) => [...famsOf(pid, "FAMC"), ...famsOf(pid, "FAMS")].flatMap(membersOf).filter((x) => x !== pid);
+    const gone = new Set();
+    for (const id of ids) {
+      if (!people.has(id)) continue;
+      const up = new Set();
+      for (const todo = [id]; todo.length;) {
+        const x = todo.pop();
+        if (!up.has(x)) { up.add(x); todo.push(...famsOf(x, "FAMC").flatMap(spousesOf)); }
+      }
+      // Everyone reachable from `seeds` without crossing the person and their ancestors.
+      const reach = (seeds, avoid) => {
+        const seen = new Set();
+        for (const todo = seeds.filter((x) => !up.has(x) && !avoid.has(x)); todo.length;) {
+          const x = todo.pop();
+          if (seen.has(x)) continue;
+          seen.add(x);
+          for (const y of links(x)) if (!up.has(y) && !avoid.has(y) && !seen.has(y)) todo.push(y);
+        }
+        return seen;
+      };
+      const stays = reach(famsOf(id, "FAMS").flatMap(membersOf), new Set());
+      for (const x of [...up, ...reach([...up].flatMap(links), stays)]) gone.add(x);
+    }
+    return gone;
+  }
+  // The tree without those people: their links are removed, and a family left with no spouse is
+  // dropped (its remaining children start their own lines).
+  function withoutPeople(tree, gone) {
+    if (!gone.size) return tree;
+    const dropped = new Set();
+    const FAM = [];
+    for (const f of tree.FAM || []) {
+      const g = { ...f };
+      for (const tag of ["HUSB", "WIFE"]) if (g[tag] && gone.has(refOf(asList(g[tag])[0]))) delete g[tag];
+      if (g.CHIL) g.CHIL = asList(g.CHIL).filter((c) => !gone.has(refOf(c)));
+      if (g.HUSB || g.WIFE) FAM.push(g); else dropped.add(f._PDEF);
+    }
+    const INDI = (tree.INDI || []).filter((p) => !gone.has(p._PDEF)).map((p) => {
+      const q = { ...p };
+      for (const tag of ["FAMC", "FAMS"]) if (q[tag]) q[tag] = asList(q[tag]).filter((v) => !dropped.has(refOf(v)));
+      return q;
+    });
+    return { ...tree, INDI, FAM };
+  }
+
   function buildBook(tree, options = {}) {
     const lang = LABELS[options.lang] ? options.lang : "pt";
     const level = LEVELS.includes(options.level) ? options.level : "standard";
     const L = LABELS[lang];
     const title = (options.title || "").trim() || L.title;
+    // options.excludeBranch: a person id (or a list of them) whose branch is left out of the book.
+    const excluded = branchPeople(tree, asList(options.excludeBranch));
+    tree = withoutPeople(tree, excluded);
     const idx = T.indexTree(tree);
     const fam = new Map(idx.families().map((id) => [id, idx.family(id)]));
     // Photo frames: in standard and detailed books, unless turned off. photoFor(id) gives an image URL.
@@ -674,7 +734,7 @@
       stats: {
         people: idx.people().length, families: fam.size, pages: pages.length, chartPages: chartSvgs.length,
         indexPages: indexSvgs.length, mapPages: mapSvgs.length, chapters: chapterRoots.size, charts: charts.length,
-        withFullEntry: full, numbered: number.size,
+        withFullEntry: full, numbered: number.size, excluded: excluded.size,
       },
     };
   }

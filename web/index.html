@@ -137,7 +137,7 @@
   /* Family book: A4 pages, previewed here and printed (Print / Save as PDF). */
   #panel-book:not([hidden]) { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
   #book-title { width: 200px; }
-  #book-first { width: 220px; }
+  #book-first, #book-exclude { width: 220px; }
   #book-info { min-width: 160px; }
   .book-preview { flex: 1; min-height: 200px; overflow: auto; padding: 16px; background: #808080; }
   .book-preview svg { display: block; width: min(100%, 794px); height: auto; margin: 0 auto 16px;
@@ -297,6 +297,8 @@
         <label for="book-first" title="That person's family lines come first in the book">Start with the family of:</label>
         <input id="book-first" class="input" type="text" list="book-first-list" spellcheck="false" placeholder="anyone (largest first)">
         <datalist id="book-first-list"></datalist>
+        <label for="book-exclude" title="Leaves out that person, all their ancestors and the relatives linked only through them (their spouse and children stay)">Exclude branch:</label>
+        <input id="book-exclude" class="input" type="text" list="book-first-list" spellcheck="false" placeholder="nobody">
         <label><input type="checkbox" id="book-photos" checked> Photo frames</label>
         <button id="book-add-photos" title="Photos named like the person's photo link in the .ged, e.g. 492679.jpg">Add photos&hellip;</button>
         <input type="file" id="book-photo-input" accept="image/*" multiple class="visually-hidden" tabindex="-1" aria-hidden="true">
@@ -614,7 +616,7 @@ function setBookTree(tree, label) {
   book.firstIds = new Map(labels.map(([id, l]) => [count.get(l) > 1 ? `${l} ${id}` : l, id]));
   $("book-first-list").innerHTML = [...book.firstIds.keys()].sort((a, b) => a.localeCompare(b))
     .map((l) => `<option value="${l.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}"></option>`).join("");
-  if (!book.firstIds.has($("book-first").value)) $("book-first").value = "";
+  for (const id of ["book-first", "book-exclude"]) if (!book.firstIds.has($(id).value)) $(id).value = "";
   book.dirty = true;
   if (!$("panel-book").hidden) buildBook();
 }
@@ -654,7 +656,8 @@ function buildBook(note = "") {
     };
     const result = FamilyBook.buildBook(book.tree, { lang, level: $("book-level").value, title: $("book-title").value,
                                                      photos: $("book-photos").checked, photoFor,
-                                                     firstFamilyOf: book.firstIds && book.firstIds.get($("book-first").value) });
+                                                     firstFamilyOf: book.firstIds && book.firstIds.get($("book-first").value),
+                                                     excludeBranch: book.firstIds && book.firstIds.get($("book-exclude").value) });
     book.built = result;
     book.dirty = false;
     $("book-preview").innerHTML = result.pages.join("");
@@ -663,10 +666,11 @@ function buildBook(note = "") {
     $("book-print").disabled = false;
     $("book-info").textContent = `${book.label}: ${result.stats.pages} pages`;
     setStatus(`Book ready: ${result.stats.pages} pages, ${result.stats.people} people, ${result.stats.chapters} chapters.` +
+              (result.stats.excluded ? ` ${result.stats.excluded} people left out (excluded branch).` : "") +
               (note ? ` ${note}` : ""));
   }, 20);
 }
-for (const id of ["book-lang", "book-level", "book-photos", "book-first"]) $(id).addEventListener("change", () => buildBook());
+for (const id of ["book-lang", "book-level", "book-photos", "book-first", "book-exclude"]) $(id).addEventListener("change", () => buildBook());
 $("book-add-photos").addEventListener("click", () => $("book-photo-input").click());
 $("book-photo-input").addEventListener("change", async () => {
   const files = [...$("book-photo-input").files];
